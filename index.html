@@ -45,7 +45,8 @@ const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d'),R=900,FEE=
 let bank=1000,rake=0,snakes=[],me,hold=0,on=false,aim=0,last=0;
 function make(x,y,color){return{x,y,a:Math.random()*6.28,color,chips:100,trail:[],t:0}}
 function bot(){let a=Math.random()*6.28,d=300+Math.random()*500;return make(Math.cos(a)*d,Math.sin(a)*d,['#ff6b6b','#6bc5ff','#c99bff','#ff9f43'][Math.random()*4|0])}
-function ui(){bank=fix(bank);try{localStorage.setItem('bank',bank)}catch(e){}$('bank').textContent='Баланс: '+bank;$('bet').textContent='В игре: '+(on?me.chips:0);$('rake').textContent='Ваша комиссия: '+rake}
+let saved;
+function ui(){bank=fix(bank);if(saved!==bank){saved=bank;try{localStorage.setItem('bank',bank)}catch(e){}}$('bank').textContent='Баланс: '+bank;$('bet').textContent='В игре: '+(on?me.chips:0);$('rake').textContent='Ваша комиссия: '+rake}
 function start(){if(bank<100){$('msg').textContent='Нужно 100 фишек';return}bank-=100;me=make(0,0,'#fff');me.color=myColor;snakes=[me];orbs=[];over=0;for(let i=0;i<6;i++)snakes.push(bot());hold=0;on=true;$('menu').hidden=true;ui()}
 function end(text){on=false;$('msg').textContent=text;$('menu').hidden=false;ui()}
 function point(e){if(e.pointerType==='mouse'){const r=c.getBoundingClientRect();aim=Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)}}
@@ -79,13 +80,17 @@ turbo.oncontextmenu=c.oncontextmenu=e=>e.preventDefault();
 c.onpointerdown=point;$('go').onclick=start;
 function step(dt){
 for(const s of snakes){
- const want=s===me?aim:think(s,dt);
+ if(s!==me&&!((s.wait-=dt)>0)){s.wait=.12;s.goal=think(s,.12)}
+ const want=s===me?aim:s.goal;
  const d=Math.atan2(Math.sin(want-s.a),Math.cos(want-s.a));
  s.a+=Math.max(-3.5*dt,Math.min(3.5*dt,d));
  const fast=s.chips>20&&(s===me?boost:s.dash>0);
  if(fast){s.burn=(s.burn||0)+dt;while(s.burn>=.1){s.burn-=.1;s.chips=fix(s.chips-.1);const p=s.trail[s.trail.length-1]||[s.x,s.y];orbs.push({x:p[0],y:p[1],v:.1,small:true,color:'hsl('+Math.random()*360+' 90% 65%)'})}}
  const v=fast?220:s===me?130:115;s.x+=Math.cos(s.a)*v*dt;s.y+=Math.sin(s.a)*v*dt;
- s.trail.unshift([s.x,s.y]);s.trail.length=Math.min(s.trail.length,30+s.chips/5|0);
+ if(!s.trail.length)s.trail.push([s.x,s.y]);
+ let[px,py]=s.trail[0],gap=Math.hypot(s.x-px,s.y-py);
+ while(gap>=4){px+=(s.x-px)*4/gap;py+=(s.y-py)*4/gap;s.trail.unshift([px,py]);gap-=4}
+ s.trail.length=Math.min(s.trail.length,15+s.chips/10|0);
 }
 for(const s of [...snakes]){
  if(!snakes.includes(s))continue;
@@ -99,22 +104,22 @@ for(const s of [...snakes]){
 }
 for(const s of snakes)orbs=orbs.filter(o=>{if(Math.hypot(o.x-s.x,o.y-s.y)>18)return true;s.chips=fix(s.chips+o.v);return false});
 if(over>0){over-=dt;if(over<=0)end(lost);else ui();return}
-hold=Math.hypot(me.x,me.y)<70&&me.trail.length>20?hold+dt:0;
+hold=Math.hypot(me.x,me.y)<70&&me.trail.length>10?hold+dt:0;
 if(hold>=5){bank=fix(bank+me.chips);return end('Вы вышли и забрали '+me.chips+' фишек')}
 ui()}
 function draw(){
-const w=c.clientWidth,h=c.clientHeight,k=devicePixelRatio||1;
-if(c.width!==Math.round(w*k)){c.width=w*k}if(c.height!==Math.round(h*k))c.height=h*k;
+const w=c.clientWidth,h=c.clientHeight,k=Math.min(devicePixelRatio||1,1.5);
+if(c.width!==Math.round(w*k)){c.width=Math.round(w*k)}if(c.height!==Math.round(h*k))c.height=Math.round(h*k);
 g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,w,h);
 if(!me)return;
 g.translate(w/2-me.x,h/2-me.y);
 const ring=(x,y,r,col,lw)=>{g.beginPath();g.arc(x,y,r,0,7);g.strokeStyle=col;g.lineWidth=lw;g.stroke()};
 ring(0,0,R,'#e8453c',8);ring(0,0,70,'#ffd24a',4);
 if(hold){g.fillStyle='#ffd24a';g.textAlign='center';g.font='700 28px system-ui';g.fillText(Math.ceil(5-hold),0,10)}
-for(const o of orbs){g.fillStyle=o.color;g.beginPath();g.arc(o.x,o.y,o.small?4:7,0,7);g.fill()}
+for(const o of orbs){if(Math.abs(o.x-me.x)>w/2+8||Math.abs(o.y-me.y)>h/2+8)continue;g.fillStyle=o.color;g.beginPath();g.arc(o.x,o.y,o.small?4:7,0,7);g.fill()}
 for(const s of snakes){
  g.fillStyle=s.color;
- for(let i=s.trail.length-1;i>=0;i-=3){g.beginPath();g.arc(s.trail[i][0],s.trail[i][1],9,0,7);g.fill()}
+ for(let i=s.trail.length-1;i>=0;i-=2){g.beginPath();g.arc(s.trail[i][0],s.trail[i][1],9,0,7);g.fill()}
  g.beginPath();g.arc(s.x,s.y,10,0,7);g.fill();eyes(g,s.x,s.y,s.a);
  g.fillStyle='#fff';g.textAlign='center';g.font='600 14px system-ui';g.fillText(s.chips,s.x,s.y-16)}
 }
@@ -124,7 +129,7 @@ function preview(t){if($('menu').hidden||$('panel').hidden)return;const p=$('pre
  const y=i=>35+Math.sin(t/180-i*.55)*9*Math.min(1,.3+i/8);p.fillStyle=myColor;
  for(let i=18;i>=0;i--){p.beginPath();p.arc(190-i*8,y(i),11,0,7);p.fill()}
  eyes(p,190,y(0),Math.atan2(y(0)-y(1),8))}
-function loop(t){const dt=Math.min(.04,(t-last)/1000);last=t;if(on)step(dt);draw();preview(t);requestAnimationFrame(loop)}
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(on)step(dt);draw();preview(t);requestAnimationFrame(loop)}
 let myColor='#ffffff';
 try{myColor=localStorage.getItem('color')||myColor}catch(e){}
 for(const[col,name]of[['#ffffff','Белый'],['#ffd24a','Жёлтый'],['#7dff6b','Зелёный'],['#ff6bd6','Розовый'],['#35e0e0','Бирюзовый'],['#222222','Чёрный'],['#ff3b3b','Красный'],['#ff8c1a','Оранжевый'],['#b6f000','Лаймовый'],['#3b82ff','Синий'],['#8ad4ff','Голубой'],['#9b5cff','Фиолетовый'],['#e0218a','Малиновый'],['#ffb3a7','Персиковый'],['#8b5a2b','Коричневый'],['#9aa5b1','Серый']]){
