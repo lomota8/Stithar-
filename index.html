@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Фишковая змейка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>#rake{display:none}</style>
+<meta name="claude:search" content="Браузерная аркада в духе slither.io против ботов на игровые фишки. Игрок ведёт змейку, забирает фишки побеждённых за вычетом комиссии и выходит через зону выхода. Зелёное сукно, яркие фишки.">
+<style>
+:root{color-scheme:light dark;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+html,body{margin:0;height:100%;overflow:hidden;background:#0f5c46;color:#fff;font:600 15px system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 12px;background:#093b2d}
+main{flex:1;position:relative;min-height:0}
+canvas{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;background:#093b2de6}
+#menu[hidden]{display:none}
+#panel{position:fixed;inset:0;z-index:5;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:8px;overflow:auto;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px));background:#093b2d}
+#panel[hidden]{display:none}
+#colors{max-width:320px}
+#prev{position:static;width:240px;height:70px;margin-top:14px}
+#menu{overflow:auto;justify-content:safe center}
+#colors{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+#colors button{width:44px;height:44px;padding:0;border:3px solid #0006}
+#colors button[aria-pressed=true]{border-color:#fff;outline:3px solid #ffd24a}
+#turbo{position:absolute;right:20px;bottom:48px;width:76px;height:76px;padding:0;font-size:32px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#joy{position:absolute;left:20px;bottom:28px;width:130px;height:130px;border-radius:50%;background:#0004;border:2px solid #fff8;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#knob{position:absolute;left:37px;top:37px;width:56px;height:56px;border-radius:50%;background:#fffc;pointer-events:none}
+*{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.6}
+button{font:inherit;border:0;border-radius:99px;padding:14px 26px;background:#ffd24a;color:#222}
+</style>
+</head>
+<body>
+<header><span id="bank"></span><span id="bet"></span><span id="rake"></span></header>
+<main>
+<canvas id="c"></canvas>
+<button id="turbo" aria-label="Ускорение">⚡</button>
+<div id="joy" aria-label="Джойстик"><div id="knob"></div></div>
+<div id="menu"><h2 id="msg">Фишковая змейка</h2><div>Ведите джойстиком или мышью, для ускорения держите кнопку ⚡ (оно тратит фишки). Заставьте бота врезаться в ваш хвост и соберите выпавшие из него кружки: это его фишки минус 10%. Чтобы забрать выигрыш, продержитесь 5 секунд в жёлтом круге.</div><button id="go">Играть за 100 фишек</button><button id="ad"></button><button id="opt" aria-expanded="false">Настройки</button><div id="panel" hidden><p>Цвет червячка</p><div id="colors"></div><canvas id="prev" width="480" height="140" aria-label="Ваш червячок"></canvas><button id="back">Назад</button></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),g=c.getContext('2d'),R=900,FEE=.1;
+let bank=1000,rake=0,snakes=[],me,hold=0,on=false,aim=0,last=0;
+function make(x,y,color){return{x,y,a:Math.random()*6.28,color,chips:100,trail:[],t:0}}
+function bot(){let a=Math.random()*6.28,d=300+Math.random()*500;return make(Math.cos(a)*d,Math.sin(a)*d,['#ff6b6b','#6bc5ff','#c99bff','#ff9f43'][Math.random()*4|0])}
+function ui(){bank=fix(bank);try{localStorage.setItem('bank',bank)}catch(e){}$('bank').textContent='Баланс: '+bank;$('bet').textContent='В игре: '+(on?me.chips:0);$('rake').textContent='Ваша комиссия: '+rake}
+function start(){if(bank<100){$('msg').textContent='Нужно 100 фишек';return}bank-=100;me=make(0,0,'#fff');me.color=myColor;snakes=[me];orbs=[];over=0;for(let i=0;i<6;i++)snakes.push(bot());hold=0;on=true;$('menu').hidden=true;ui()}
+function end(text){on=false;$('msg').textContent=text;$('menu').hidden=false;ui()}
+function point(e){if(e.pointerType==='mouse'){const r=c.getBoundingClientRect();aim=Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)}}
+const fix=x=>Math.round(x*10)/10;
+let boost=false,orbs=[],over=0,lost='';
+function drop(s,sum){const t=Math.round(sum*10),n=Math.min(20,t);for(let i=0;i<n;i++){const p=s.trail[i*s.trail.length/n|0]||[s.x,s.y],q=Math.min(1,(R-20)/Math.hypot(p[0],p[1]));orbs.push({x:p[0]*q+Math.random()*16-8,y:p[1]*q+Math.random()*16-8,v:(Math.floor(t/n)+(i<t%n?1:0))/10,color:'hsl('+Math.random()*360+' 90% 65%)'})}}
+function danger(s,a){return[35,70,105].some(d=>{const x=s.x+Math.cos(a)*d,y=s.y+Math.sin(a)*d;return Math.hypot(x,y)>R-30||snakes.some(o=>o!==s&&o.trail.some(p=>Math.hypot(p[0]-x,p[1]-y)<24))})}
+function think(s,dt){
+ s.t-=dt;s.dash=(s.dash||0)-dt;s.cool=(s.cool||0)-dt;
+ const f=orbs.find(o=>Math.hypot(o.x-s.x,o.y-s.y)<220);
+ let prey=null,best=350;
+ for(const o of snakes){const d=Math.hypot(o.x-s.x,o.y-s.y);if(o!==s&&d<best){best=d;prey=o}}
+ if(f)s.want=Math.atan2(f.y-s.y,f.x-s.x);
+ else if(prey){const lead=Math.min(150,best*.7);s.want=Math.atan2(prey.y+Math.sin(prey.a)*lead-s.y,prey.x+Math.cos(prey.a)*lead-s.x);
+  if(best<220&&s.cool<=0&&Math.random()<dt*.8){s.dash=.4+Math.random()*.6;s.cool=3+Math.random()*3}}
+ else if(s.t<=0){s.t=1+Math.random();s.want=Math.random()*6.28}
+ for(const k of[0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4])if(!danger(s,s.want+k)){if(k)s.dash=0;return s.want+k}
+ return s.want+3.14}
+c.onpointermove=point;const joy=$('joy'),knob=$('knob');let finger=null;
+function stick(e){if(e.pointerId!==finger)return;const b=joy.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,d=Math.hypot(x,y),q=Math.min(1,40/(d||1));
+ knob.style.transform=`translate(${x*q}px,${y*q}px)`;if(d>8)aim=Math.atan2(y,x)}
+joy.onpointerdown=e=>{finger=e.pointerId;joy.setPointerCapture(finger);stick(e)};joy.onpointermove=stick;
+joy.onpointerup=joy.onpointercancel=joy.onlostpointercapture=e=>{if(e.pointerId===finger){finger=null;knob.style.transform=''}};
+joy.oncontextmenu=e=>e.preventDefault();
+for(const n of['selectstart','contextmenu','copy','dragstart'])document.addEventListener(n,e=>e.preventDefault());
+for(const el of[c,$('turbo'),$('joy')])el.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+const turbo=$('turbo');
+turbo.onpointerdown=e=>{boost=true;turbo.setPointerCapture(e.pointerId)};
+turbo.onpointerup=turbo.onpointercancel=turbo.onlostpointercapture=()=>boost=false;
+turbo.oncontextmenu=c.oncontextmenu=e=>e.preventDefault();
+c.onpointerdown=point;$('go').onclick=start;
+function step(dt){
+for(const s of snakes){
+ const want=s===me?aim:think(s,dt);
+ const d=Math.atan2(Math.sin(want-s.a),Math.cos(want-s.a));
+ s.a+=Math.max(-3.5*dt,Math.min(3.5*dt,d));
+ const fast=s.chips>20&&(s===me?boost:s.dash>0);
+ if(fast){s.burn=(s.burn||0)+dt;while(s.burn>=.1){s.burn-=.1;s.chips=fix(s.chips-.1);const p=s.trail[s.trail.length-1]||[s.x,s.y];orbs.push({x:p[0],y:p[1],v:.1,small:true,color:'hsl('+Math.random()*360+' 90% 65%)'})}}
+ const v=fast?220:s===me?130:115;s.x+=Math.cos(s.a)*v*dt;s.y+=Math.sin(s.a)*v*dt;
+ s.trail.unshift([s.x,s.y]);s.trail.length=Math.min(s.trail.length,30+s.chips/5|0);
+}
+for(const s of [...snakes]){
+ if(!snakes.includes(s))continue;
+ let killer=snakes.find(o=>o!==s&&o.trail.some(p=>Math.hypot(p[0]-s.x,p[1]-s.y)<13));
+ if(!killer&&Math.hypot(s.x,s.y)<=R)continue;
+ snakes.splice(snakes.indexOf(s),1);
+ const fee=fix(s.chips*FEE);
+ rake=fix(rake+fee);drop(s,s.chips-fee);
+ if(s===me){lost='Вы проиграли '+s.chips+' фишек';s.chips=0;over=2.5;continue}
+ snakes.push(bot());
+}
+for(const s of snakes)orbs=orbs.filter(o=>{if(Math.hypot(o.x-s.x,o.y-s.y)>18)return true;s.chips=fix(s.chips+o.v);return false});
+if(over>0){over-=dt;if(over<=0)end(lost);else ui();return}
+hold=Math.hypot(me.x,me.y)<70&&me.trail.length>20?hold+dt:0;
+if(hold>=5){bank=fix(bank+me.chips);return end('Вы вышли и забрали '+me.chips+' фишек')}
+ui()}
+function draw(){
+const w=c.clientWidth,h=c.clientHeight,k=devicePixelRatio||1;
+if(c.width!==Math.round(w*k)){c.width=w*k}if(c.height!==Math.round(h*k))c.height=h*k;
+g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,w,h);
+if(!me)return;
+g.translate(w/2-me.x,h/2-me.y);
+const ring=(x,y,r,col,lw)=>{g.beginPath();g.arc(x,y,r,0,7);g.strokeStyle=col;g.lineWidth=lw;g.stroke()};
+ring(0,0,R,'#e8453c',8);ring(0,0,70,'#ffd24a',4);
+if(hold){g.fillStyle='#ffd24a';g.textAlign='center';g.font='700 28px system-ui';g.fillText(Math.ceil(5-hold),0,10)}
+for(const o of orbs){g.fillStyle=o.color;g.beginPath();g.arc(o.x,o.y,o.small?4:7,0,7);g.fill()}
+for(const s of snakes){
+ g.fillStyle=s.color;
+ for(let i=s.trail.length-1;i>=0;i-=3){g.beginPath();g.arc(s.trail[i][0],s.trail[i][1],9,0,7);g.fill()}
+ g.beginPath();g.arc(s.x,s.y,10,0,7);g.fill();eyes(g,s.x,s.y,s.a);
+ g.fillStyle='#fff';g.textAlign='center';g.font='600 14px system-ui';g.fillText(s.chips,s.x,s.y-16)}
+}
+function eyes(g,x,y,a){for(const k of[-1,1]){const ex=x+Math.cos(a)*3-Math.sin(a)*k*5,ey=y+Math.sin(a)*3+Math.cos(a)*k*5;
+ g.fillStyle='#fff';g.beginPath();g.arc(ex,ey,4,0,7);g.fill();g.fillStyle='#000';g.beginPath();g.arc(ex+Math.cos(a)*1.5,ey+Math.sin(a)*1.5,2,0,7);g.fill()}}
+function preview(t){if($('menu').hidden||$('panel').hidden)return;const p=$('prev').getContext('2d');p.setTransform(2,0,0,2,0,0);p.clearRect(0,0,240,70);
+ const y=i=>35+Math.sin(t/180-i*.55)*9*Math.min(1,.3+i/8);p.fillStyle=myColor;
+ for(let i=18;i>=0;i--){p.beginPath();p.arc(190-i*8,y(i),11,0,7);p.fill()}
+ eyes(p,190,y(0),Math.atan2(y(0)-y(1),8))}
+function loop(t){const dt=Math.min(.04,(t-last)/1000);last=t;if(on)step(dt);draw();preview(t);requestAnimationFrame(loop)}
+let myColor='#ffffff';
+try{myColor=localStorage.getItem('color')||myColor}catch(e){}
+for(const[col,name]of[['#ffffff','Белый'],['#ffd24a','Жёлтый'],['#7dff6b','Зелёный'],['#ff6bd6','Розовый'],['#35e0e0','Бирюзовый'],['#222222','Чёрный'],['#ff3b3b','Красный'],['#ff8c1a','Оранжевый'],['#b6f000','Лаймовый'],['#3b82ff','Синий'],['#8ad4ff','Голубой'],['#9b5cff','Фиолетовый'],['#e0218a','Малиновый'],['#ffb3a7','Персиковый'],['#8b5a2b','Коричневый'],['#9aa5b1','Серый']]){
+ const b=document.createElement('button');b.style.background=col;b.setAttribute('aria-label',name);b.setAttribute('aria-pressed',col===myColor);
+ b.onclick=()=>{myColor=col;if(me)me.color=col;for(const x of $('colors').children)x.setAttribute('aria-pressed',x===b);try{localStorage.setItem('color',col)}catch(e){}};
+ $('colors').append(b)}
+$('opt').onclick=()=>{const p=$('panel');p.hidden=!p.hidden;$('opt').setAttribute('aria-expanded',!p.hidden)};
+$('back').onclick=()=>$('opt').click();
+let next=0,playing=0;
+try{const b=localStorage.getItem('bank');if(b!==null)bank=+b;next=+localStorage.getItem('ad')||0}catch(e){}
+function adLabel(){const s=Math.ceil((next-Date.now())/1000),two=n=>String(n).padStart(2,'0');
+ $('ad').disabled=playing>0||s>0;
+ $('ad').textContent=playing?'Идёт реклама (имитация): '+playing:s>0?'Новая реклама через '+(s/3600|0)+':'+two((s/60|0)%60)+':'+two(s%60):'Получить 300 фишек за рекламу'}
+$('ad').onclick=()=>{playing=5;$('go').disabled=true;adLabel();const id=setInterval(()=>{if(--playing<=0){clearInterval(id);bank+=300;next=Date.now()+3*36e5;try{localStorage.setItem('ad',next)}catch(e){}$('go').disabled=false;ui()}adLabel()},1000)};
+setInterval(adLabel,1000);adLabel();
+ui();requestAnimationFrame(loop);
+</script>
+<script>const tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}</script>
+</body>
+</html>
