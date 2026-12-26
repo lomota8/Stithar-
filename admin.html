@@ -1,0 +1,22 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Админка</title>
+<style>body{margin:0 auto;max-width:600px;padding:14px;background:#10151f;color:#fff;font:15px system-ui}input,button{font:inherit;padding:10px;border-radius:10px;border:0;margin:3px 0}input{background:#222b3a;color:#fff}button{background:#ffd24a;color:#222}.u{background:#1a2230;border-radius:12px;padding:10px;margin:8px 0}</style>
+<div id="login"><input id="pass" type="password" placeholder="Пароль"> <button id="in">Войти</button></div>
+<div id="app" hidden><p id="stat"></p>
+<div><button data-k="fee">Комиссия, %</button> <button data-k="bots">Боты</button> <button data-k="bonus">Бонус</button> <button id="say">Объявление</button></div>
+<input id="find" placeholder="Поиск по имени или ID"><div id="list"></div></div>
+<script>
+const $=id=>document.getElementById(id);let pass='',data;
+async function api(m){const r=await fetch('/api',{method:'POST',body:JSON.stringify({...m,pass})});if(!r.ok)return alert('Нет доступа');data=await r.json();$('login').hidden=true;$('app').hidden=false;show()}
+function btn(text,f){const b=document.createElement('button');b.textContent=text;b.onclick=f;return b}
+function show(){const c=data.cfg;$('stat').textContent=`Онлайн: ${data.online} · Игроков: ${data.users.length} · Комиссия собрана: ${data.rake} · Ставка комиссии: ${Math.round(c.fee*100)}% · Ботов: ${c.bots} · Бонус: ${c.bonus}`;
+ const f=$('find').value.toLowerCase();
+ $('list').replaceChildren(...data.users.filter(u=>(u.name+u.id).toLowerCase().includes(f)).slice(0,100).map(u=>{const d=document.createElement('div');d.className='u';const p=document.createElement('div');
+  p.textContent=`${u.online?'🟢':'⚪'} ${u.name} (${u.id}) · ${u.bank} фишек${u.playing?' · в игре':''}${u.banned?' · ЗАБЛОКИРОВАН':''}`;
+  d.append(p,btn('± Баланс',()=>{const n=prompt('Сколько добавить? Минус, чтобы списать');if(n)api({do:'give',id:u.id,n:+n})}),' ',
+  btn(u.banned?'Разблокировать':'Заблокировать',()=>{if(confirm('Подтвердить?'))api({do:u.banned?'unban':'ban',id:u.id})}),' ',btn('Выгнать',()=>api({do:'kick',id:u.id})));return d}))}
+$('in').onclick=()=>{pass=$('pass').value;api({do:'list'})};
+$('find').oninput=show;
+for(const b of document.querySelectorAll('[data-k]'))b.onclick=()=>{const n=prompt(b.textContent);if(n)api({do:'cfg',key:b.dataset.k,n:+n})};
+$('say').onclick=()=>{const text=prompt('Текст объявления');if(text)api({do:'say',text})};
+setInterval(()=>{if(pass&&!$('app').hidden)api({do:'list'})},10000);
+</script></html>
